@@ -1,170 +1,180 @@
-// src/Calendar.jsx
 import React, { useState, useEffect } from "react";
 import { db } from "./firebase";
 import {
   collection,
   addDoc,
-  onSnapshot,
+  getDocs,
+  updateDoc,
   deleteDoc,
-  doc
+  doc,
 } from "firebase/firestore";
 
-// Couleurs par membre
-const members = {
-  Mamoon: "pink",
-  Maman: "green",
-  Kimia: "purple",
-  Eli: "yellow"
+// Couleurs par personne
+const people = {
+  Mamoon: "bg-cyan-300",
+  Maman: "bg-green-300",
+  Kimia: "bg-purple-300",
+  Eli: "bg-yellow-300",
 };
 
-// Génère les jours du mois
-function generateMonth(year, month) {
-  const firstDay = new Date(year, month, 1).getDay(); // jour de la semaine
+// Générer les jours d’un mois
+const generateDays = (year, month) => {
+  const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const days = [];
 
-  for (let i = 0; i < firstDay; i++) {
-    days.push(null); // cases vides
+  for (let i = 0; i < (firstDay === 0 ? 6 : firstDay - 1); i++) {
+    days.push(null);
   }
-
   for (let d = 1; d <= daysInMonth; d++) {
     days.push(d);
   }
-
   return days;
-}
+};
 
-export default function Calendar() {
-  const [year, setYear] = useState(2025);
-  const [month, setMonth] = useState(8); // Septembre (1 = Janvier, 9 = Septembre)
+const App = () => {
   const [events, setEvents] = useState([]);
-  const [newEvent, setNewEvent] = useState({
-    day: "",
-    person: "Mamoon",
-    text: ""
-  });
+  const [selectedDay, setSelectedDay] = useState(null);
+  const [form, setForm] = useState({ person: "Mamoon", text: "" });
+  const [editingEvent, setEditingEvent] = useState(null);
 
-  const days = generateMonth(year, month);
+  const year = 2025;
+  const month = 9; // septembre
+  const days = generateDays(year, month);
 
-  // Charger les rendez-vous en direct depuis Firestore
+  const eventsRef = collection(db, "events");
+
+  // Charger les rendez-vous depuis Firestore
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, "events"), (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setEvents(data);
-    });
-
-    return () => unsubscribe();
+    const fetchEvents = async () => {
+      const snapshot = await getDocs(eventsRef);
+      const loaded = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      setEvents(loaded);
+    };
+    fetchEvents();
   }, []);
 
-  // Ajouter un rendez-vous
+  // Ajouter
   const addEvent = async () => {
-    if (newEvent.day && newEvent.text) {
-      await addDoc(collection(db, "events"), newEvent);
-      setNewEvent({ day: "", person: "Mamoon", text: "" });
-    }
+    if (!form.text || !selectedDay) return;
+    const newEvent = { ...form, day: selectedDay };
+    const docRef = await addDoc(eventsRef, newEvent);
+    setEvents([...events, { id: docRef.id, ...newEvent }]);
+    setForm({ person: "Mamoon", text: "" });
+    setSelectedDay(null);
   };
 
-  // Supprimer un rendez-vous
+  // Supprimer
   const deleteEvent = async (id) => {
     await deleteDoc(doc(db, "events", id));
+    setEvents(events.filter((ev) => ev.id !== id));
+    setEditingEvent(null);
+  };
+
+  // Modifier
+  const saveEdit = async () => {
+    if (!editingEvent) return;
+    const updated = { ...editingEvent, person: form.person, text: form.text };
+    await updateDoc(doc(db, "events", editingEvent.id), updated);
+    setEvents(events.map((ev) => (ev.id === editingEvent.id ? updated : ev)));
+    setEditingEvent(null);
+    setForm({ person: "Mamoon", text: "" });
   };
 
   return (
-    <div style={{ padding: "20px" }}>
-      <h1>Calendrier familial</h1>
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-4 text-center">
+        📅 Calendrier familial - Septembre 2025
+      </h1>
 
-      {/* Formulaire ajout rendez-vous */}
-      <div>
-        <select
-          value={newEvent.day}
-          onChange={(e) => setNewEvent({ ...newEvent, day: e.target.value })}
-        >
-          <option value="">Jour</option>
-          {days.map((d, i) =>
-            d ? (
-              <option key={i} value={d}>
-                {d}
-              </option>
-            ) : null
-          )}
-        </select>
-
-        <select
-          value={newEvent.person}
-          onChange={(e) => setNewEvent({ ...newEvent, person: e.target.value })}
-        >
-          {Object.keys(members).map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-
-        <input
-          type="text"
-          placeholder="Rendez-vous"
-          value={newEvent.text}
-          onChange={(e) => setNewEvent({ ...newEvent, text: e.target.value })}
-        />
-
-        <button onClick={addEvent}>Ajouter</button>
-      </div>
-
-      {/* Calendrier */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(7, 1fr)",
-          gap: "5px",
-          marginTop: "20px"
-        }}
-      >
-        {days.map((d, i) => (
+      <div className="grid grid-cols-7 gap-2 mb-6">
+        {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dima"].map((d) => (
+          <div key={d} className="font-semibold text-center">{d}</div>
+        ))}
+        {days.map((day, i) => (
           <div
             key={i}
-            style={{
-              border: "1px solid #ccc",
-              minHeight: "80px",
-              padding: "5px"
-            }}
+            className="border rounded-lg min-h-[80px] p-1 flex flex-col"
+            onClick={() => day && setSelectedDay(day)}
           >
-            {d && <strong>{d}</strong>}
-            <div>
-              {events
-                .filter((ev) => ev.day == d)
-                .map((ev) => (
-                  <div
-                    key={ev.id}
-                    style={{
-                      backgroundColor: members[ev.person],
-                      color: "white",
-                      margin: "2px",
-                      padding: "2px",
-                      borderRadius: "4px",
-                      fontSize: "12px"
-                    }}
-                  >
-                    {ev.person}: {ev.text}
-                    <button
-                      onClick={() => deleteEvent(ev.id)}
-                      style={{
-                        marginLeft: "5px",
-                        fontSize: "10px",
-                        background: "black",
-                        color: "white"
-                      }}
-                    >
-                      X
-                    </button>
-                  </div>
-                ))}
-            </div>
+            {day && <span className="font-bold text-sm">{day}</span>}
+            {events
+              .filter((ev) => ev.day === day)
+              .map((ev) => (
+                <div
+                  key={ev.id}
+                  className={`${people[ev.person]} text-xs rounded p-1 mt-1 cursor-pointer`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingEvent(ev);
+                    setForm({ person: ev.person, text: ev.text });
+                  }}
+                >
+                  {ev.person}: {ev.text}
+                </div>
+              ))}
           </div>
         ))}
       </div>
+
+      {selectedDay && !editingEvent && (
+        <div className="p-4 border rounded-lg shadow-md">
+          <h2 className="text-lg font-bold mb-2">
+            Ajouter un rendez-vous le {selectedDay} septembre
+          </h2>
+          <select
+            className="border p-2 mr-2"
+            value={form.person}
+            onChange={(e) => setForm({ ...form, person: e.target.value })}
+          >
+            {Object.keys(people).map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+          <input
+            type="text"
+            placeholder="Rendez-vous"
+            className="border p-2 mr-2"
+            value={form.text}
+            onChange={(e) => setForm({ ...form, text: e.target.value })}
+          />
+          <button onClick={addEvent} className="bg-blue-500 text-white px-3 py-2 rounded">
+            + Ajouter
+          </button>
+        </div>
+      )}
+
+      {editingEvent && (
+        <div className="p-4 border rounded-lg shadow-md">
+          <h2 className="text-lg font-bold mb-2">
+            Modifier le rendez-vous du {editingEvent.day} septembre
+          </h2>
+          <select
+            className="border p-2 mr-2"
+            value={form.person}
+            onChange={(e) => setForm({ ...form, person: e.target.value })}
+          >
+            {Object.keys(people).map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+          <input
+            type="text"
+            placeholder="Rendez-vous"
+            className="border p-2 mr-2"
+            value={form.text}
+            onChange={(e) => setForm({ ...form, text: e.target.value })}
+          />
+          <button onClick={saveEdit} className="bg-green-500 text-white px-3 py-2 rounded mr-2">
+            💾 Sauvegarder
+          </button>
+          <button onClick={() => deleteEvent(editingEvent.id)} className="bg-red-500 text-white px-3 py-2 rounded">
+            🗑 Supprimer
+          </button>
+        </div>
+      )}
     </div>
   );
-}
+};
+
+export default App;
